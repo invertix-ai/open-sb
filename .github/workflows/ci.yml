@@ -97,10 +97,9 @@ jobs:
         run: echo "version=$(node scripts/next-version.ts)" >> "$GITHUB_OUTPUT"
       - run: rm -rf dist && pnpm run build
         if: steps.changes.outputs.ship == 'true'
-      # Trusted publishing (OIDC) once it is set up on npmjs.com; NPM_TOKEN only bootstraps it.
+      # Trusted publishing: npm authenticates this workflow through OIDC (id-token: write), so no token is needed.
       - run: npm publish
         if: steps.changes.outputs.ship == 'true'
-        env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
       - name: Tag the release
         if: steps.changes.outputs.ship == 'true'
         run: |
