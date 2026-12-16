@@ -259,7 +259,8 @@ export function upstash(options: UpstashOptions = {}) {
 
     async writeFile(id, path, data, callOptions = {}) {
       const box = await handle(id, callOptions.signal);
-      const parent = path.slice(0, path.lastIndexOf("/"));
+      const slash = path.lastIndexOf("/");
+      const parent = slash > 0 ? path.slice(0, slash) : "";
       if (parent) await call(() => box.files.mkdir(parent, { parents: true }), callOptions.signal);
       const content = (typeof data === "string" ? Buffer.from(data) : Buffer.from(data.buffer, data.byteOffset, data.byteLength)).toString("base64");
       await call(() => box.files.write({ path, content, encoding: "base64" }), callOptions.signal, requestTimeoutMs);
