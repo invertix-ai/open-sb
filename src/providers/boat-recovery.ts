@@ -35,7 +35,6 @@ export function boatStartBudget(headers: Headers) {
 }
 
 export function boatSavedAt(sandbox: Sandbox): Date | undefined {
-  if (sandbox.stop && (sandbox.stop.forced || sandbox.stop.status !== "completed")) return undefined;
   const saved = sandbox.snapshotCompletedAt;
   return ["stopped", "archived"].includes(String(sandbox.state)) && sandbox.snapshotAvailable &&
     saved instanceof Date && Number.isFinite(saved.getTime()) ? saved : undefined;
@@ -47,9 +46,12 @@ export function stopBoat(client: BoatApi, sandboxId: string, init: RequestInit, 
 }
 
 /** Bind destructive handoffs to a particular graceful stop. A pre-existing snapshot is insufficient. */
-export function boatStopReceipt(response: SandboxActionResponse) {
+export function boatStopReceipt(response: SandboxActionResponse, publishedAt: Date) {
   const operation = response.operation ?? response.sandbox?.stop;
-  if (!operation?.id || response.forced || operation.forced) return undefined;
+  // Boat can return the prior operation when the disk has already stopped. Fail closed even
+  // under clock skew. The caller retains its source and can try again after a fresh publication.
+  if (!operation?.id || response.forced || operation.forced || !(operation.requestedAt instanceof Date) ||
+      !(operation.requestedAt >= publishedAt)) return undefined;
   return { id: operation.id, requestedAt: operation.requestedAt };
 }
 
@@ -145,7 +147,7 @@ export async function waitForBoatSave(boat: Pick<BoatLifecycle, "observe">, sand
         // A no-change verification preserves the original snapshot's identity for retention.
         const verified = sandbox.snapshotVerifiedAt ?? saved;
         if (saved && (!receipt || (stop?.id === receipt.id && stop.status === "completed" &&
-          (!receipt.requestedAt || (verified instanceof Date && verified >= receipt.requestedAt))))) return sandbox;
+          verified instanceof Date && verified >= receipt.requestedAt))) return sandbox;
       }
     } catch (error) {
       signal?.throwIfAborted();

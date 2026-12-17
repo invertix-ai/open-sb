@@ -63,14 +63,22 @@ test("partial snapshot streams are released instead of being used as deletion ba
 test("only the requested graceful stop can certify a handoff, including a no-change save", async () => {
   const saved = new Date(1000), requestedAt = new Date(2000), verified = new Date(3000);
   const operation = { id: "stop-2", requestedAt, status: "pending" };
-  const receipt = boatStopReceipt({ operation } as SandboxActionResponse);
+  const receipt = boatStopReceipt({ operation } as SandboxActionResponse, saved);
+  assert.ok(receipt);
   assert.deepEqual(receipt, { id: operation.id, requestedAt });
-  assert.equal(boatStopReceipt({ operation, forced: true } as SandboxActionResponse), undefined);
+  assert.equal(boatStopReceipt({ operation, forced: true } as SandboxActionResponse, saved), undefined);
+  for (const prior of [null, new Date(500), new Date(NaN)]) {
+    const stale = { ...operation, status: "completed", requestedAt: prior };
+    assert.equal(boatStopReceipt({ operation: stale } as SandboxActionResponse, saved), undefined);
+  }
   const disk = { id: "vm", state: "archived", snapshotAvailable: true, snapshotCompletedAt: saved };
   const read = (stop: object, snapshotVerifiedAt = verified) => waitForBoatSave({
     observe: async () => ({ ...disk, stop, snapshotVerifiedAt }) as Sandbox,
   }, "vm", 10, undefined, undefined, receipt);
   const completed = { ...operation, status: "completed" };
+  const olderStop = { ...completed, status: "superseded" };
+  const observe = async () => ({ ...disk, stop: olderStop }) as Sandbox;
+  assert.equal((await waitForBoatSave({ observe }, "vm", 10))?.snapshotCompletedAt, saved);
   assert.equal(await read({ ...completed, forced: true }), null);
   assert.equal(await read({ ...completed, id: "stop-1" }), null);
   assert.equal(await read({ ...completed, status: "superseded" }), null);
