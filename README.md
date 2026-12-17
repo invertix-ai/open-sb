@@ -208,7 +208,9 @@ Use ordinary `failover` to choose a provider for a fresh sandbox. Moving an exis
 also needs a saved disk, an exclusive writer and a durable record of which machine owns the data.
 
 - With `boat({ exactStop: true })`, a pause asks Boat for a full disk scan. This can add seconds.
-  Check `get(id).savedAt` after the pause. A stop request alone does not confirm the save.
+  For a handoff, use the SDK helpers and pass the result of `boatStopReceipt(await stopBoat(client,
+  id, init, true))` as the last argument to `waitForBoatSave`. Abort if the receipt is absent or
+  polling returns null. A prior snapshot or a forced stop cannot confirm a handoff.
   The Boat entry point also exports helpers for SDK users who need raw observations,
   start windows, streamed snapshot folders and signed uploads.
 - `persistentE2B` from `@invertix/open-sb/e2b` runs a private Linux template. Supply `template`,
