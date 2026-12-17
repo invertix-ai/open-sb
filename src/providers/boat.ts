@@ -5,7 +5,12 @@ import { defineProvider } from "../config.ts";
 import { httpError, SandboxError } from "../errors.ts";
 import type { ExecOptions, SandboxInfo, SandboxState } from "../types.ts";
 
+import { boatSavedAt, boatSshAccess, stopBoat } from "./boat-recovery.ts";
+export * from "./boat-recovery.ts";
+
 export interface BoatOptions {
+  /** Freeze the guest for a full disk scan on pause. Defaults to Boat's ordinary stop. */
+  exactStop?: boolean;
   apiKey?: string;
   /** A configured client; replaces `apiKey`. */
   client?: BoatApi;
@@ -60,6 +65,7 @@ export function boat(options: BoatOptions = {}) {
 
   const info = (sandbox: Sandbox): SandboxInfo => ({
     id: sandbox.id,
+    ...(boatSavedAt(sandbox) ? { savedAt: boatSavedAt(sandbox) } : {}),
     state: STATES[String(sandbox.state)] ?? "starting",
     labels: { ...(sandbox.labels ?? {}) } as Record<string, string>,
     createdAt: sandbox.createdAt ?? undefined,
@@ -142,7 +148,7 @@ export function boat(options: BoatOptions = {}) {
     },
 
     async pause(id, callOptions = {}) {
-      await call((b, init) => b.stop({ sandboxId: id }, init), callOptions.signal);
+      await call((b, init) => stopBoat(b, id, init, options.exactStop), callOptions.signal);
     },
 
     async resume(id, callOptions = {}) {
@@ -195,12 +201,7 @@ export function boat(options: BoatOptions = {}) {
 
     async ssh(id, publicKey, callOptions = {}) {
       const access = await call((b, init) => b.sshKey({ sandboxId: id, sshKeyRequest: { key: publicKey } }, init), callOptions.signal);
-      let host = access.machineIp ?? "", port = 22;
-      if (access.sshEndpoint) {
-        const split = access.sshEndpoint.lastIndexOf(":");
-        host = access.sshEndpoint.slice(0, split).replace(/^\[(.*)\]$/, "$1");
-        port = Number(access.sshEndpoint.slice(split + 1));
-      }
+      const { host, port } = boatSshAccess(access);
       if (!host || !Number.isInteger(port)) throw new SandboxError("unavailable", name, { code: "ssh_endpoint_missing" });
       return { host, port, user: access.sshUser || "user", hostKey: access.hostKey };
     },

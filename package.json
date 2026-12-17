@@ -132,7 +132,7 @@
   "peerDependencies": {
     "@beamcloud/beam-js": ">=1.1.6",
     "@blaxel/core": ">=0.3.40",
-    "@boatdev/sdk": ">=1.13.0",
+    "@boatdev/sdk": ">=1.17.0",
     "@codesandbox/sdk": ">=2.4.2",
     "@daytonaio/sdk": ">=0.232.0",
     "@fly/sprites": ">=0.2.5",
@@ -193,7 +193,7 @@
     "@anthropic-ai/sdk": "^1.12.0",
     "@beamcloud/beam-js": "^1.1.6",
     "@blaxel/core": "^0.3.40",
-    "@boatdev/sdk": "^1.13.0",
+    "@boatdev/sdk": "^1.17.0",
     "@codesandbox/sdk": "^2.4.2",
     "@daytonaio/sdk": "^0.232.0",
     "@fly/sprites": "^0.2.5",
