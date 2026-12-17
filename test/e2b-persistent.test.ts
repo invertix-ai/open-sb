@@ -45,7 +45,10 @@ test("SSH pins the guest key and neither the viewer nor the tunnel accepts publi
   const access = await vm.ssh("vm", "ssh-ed25519 AAAA");
   assert.equal(access.hostKey, "ssh-ed25519 host");
   assert.equal(access.tunnel.url, "wss://8022.example.org");
-  assert.equal((await vm.desktop("vm")).headers["e2b-traffic-access-token"], "private");
+  const { page, headers } = await vm.desktop("vm");
+  assert.equal(headers["e2b-traffic-access-token"], "private");
+  assert.equal(page.pathname + page.search, "/vnc.html?path=websockify");
+  assert.equal(new URLSearchParams(page.hash.slice(1)).get("password"), "password");
   guest.trafficAccessToken = "";
   await assert.rejects(vm.desktop("vm"), { code: "not_private" });
   await assert.rejects(vm.ssh("vm", "ssh-ed25519 AAAA"), { code: "not_private" });

@@ -176,7 +176,9 @@ export function persistentE2B(config: PersistentE2BOptions) {
         { user: "user", timeoutMs: 60_000, ...(signal ? { signal } : {}) })).stdout.trim().split("\n").at(-1) ?? "";
       if (!/^[A-Za-z0-9]{8}$/.test(password)) throw failure("viewer_not_ready", 503);
       const page = new URL(`https://${sandbox.getHost(config.viewer.port)}/vnc.html`);
-      page.search = new URLSearchParams({ path: "websockify", password }).toString();
+      page.searchParams.set("path", "websockify");
+      // noVNC reads its fragment locally. Keep credentials out of HTTP request targets.
+      page.hash = new URLSearchParams({ password }).toString();
       return { page, headers: { "e2b-traffic-access-token": sandbox.trafficAccessToken } };
     }),
     async discard(id: string, signal?: AbortSignal) { await SDK.kill(id, options(signal)).catch(outage); },
