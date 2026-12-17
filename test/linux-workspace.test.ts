@@ -163,6 +163,14 @@ test("privileged transfer commands reject ambiguous paths and overlapping accoun
   assert.match(ops.packCommand("/srv/homes/user", "/tmp/file"), /pkill -STOP -u 2200/);
 });
 
+test("a source named work keeps its original outside the scratch tree cleared on retry", () => {
+  const ops = linuxWorkspace({ root: "/srv/homes", dedicatedUid: 2200, transportUid: 1200 });
+  const merge = (key: string) => ops.mergeCommand("/tmp/in", "/srv/homes/" + key, ["/srv/homes/live"], "merge");
+  assert.ok(merge("work").includes('original="$state/.original-work"'));
+  assert.ok(merge("original-work").includes('original="$state/original-work"'));
+  assert.throws(() => merge(".original-work"));
+});
+
 test("later changes to exclusion lists cannot alter a privileged command", () => {
   const exclude = ["cache"];
   const ops = linuxWorkspace({ root: "/srv/homes", dedicatedUid: 2200, transportUid: 1200, exclude });

@@ -245,7 +245,8 @@ then `packCommand` on the source and `mergeCommand` on the destination. On failu
 `unfreezeCommand` on the source. Unchanged seeded files preserve newer destination edits. Conflicts
 retain the destination version under a sibling `.boat-…` name. For restored disks pass the snapshot ID
 and timestamp in milliseconds, or null for unknown time. The original tree under
-`.return-<destination>/<source>` makes interrupted publishes repeatable. Retire that tree only after
+`.return-<destination>/<source>` makes interrupted publishes repeatable. A source named `work` uses
+`.original-work` because `work` holds temporary files. Retire the saved tree only after
 the durable switch, before reusing a source name. Running processes and sessions stay on their guest.
 
 Seeding installs the baseline before publishing the workspace. A pending `.seeding` tree keeps an

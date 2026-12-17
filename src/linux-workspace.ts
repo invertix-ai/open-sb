@@ -226,6 +226,8 @@ chown ${owner}:${owner} ${archive}`)}`;
     for (const folder of folders) keyOf(folder);
     if (typeof disk === "string" && disk !== "merge" && disk !== "replace") throw new Error("Invalid merge mode");
     const mode = typeof disk === "string" ? disk : `restore ${quote(JSON.stringify(disk))}`;
+    // Keep existing retry paths, but escape the scratch name. No source key can start with a dot.
+    const savedKey = key === "work" ? ".original-work" : key;
     return `sudo -n sh -ec ${quote(`mkdir -m 755 -p ${root}
 exec 9<${root}
 flock -x 9
@@ -251,7 +253,7 @@ exec 8<&-
 test -d "$stage/${key}" && test ! -L "$stage/${key}" || exit 1
 test ! -L "$stage/${key}.base"
 test ! -e "$stage/${key}.base" || test -f "$stage/${key}.base"
-original="$state/${key}"
+original="$state/${savedKey}"
 if [ ! -d "$original" ]; then
     mkdir -m 700 "$work/save"
     if [ -d "$target" ]; then cp -alT "$target" "$work/save/tree"; fi
