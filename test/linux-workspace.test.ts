@@ -162,3 +162,12 @@ test("privileged transfer commands reject ambiguous paths and overlapping accoun
   assert.throws(() => ops.seedCommand("/tmp/file", "/other/user", { folder: "/srv/homes/user", id: "s", at: null }));
   assert.match(ops.packCommand("/srv/homes/user", "/tmp/file"), /pkill -STOP -u 2200/);
 });
+
+test("later changes to exclusion lists cannot alter a privileged command", () => {
+  const exclude = ["cache"];
+  const ops = linuxWorkspace({ root: "/srv/homes", dedicatedUid: 2200, transportUid: 1200, exclude });
+  const pack = () => ops.packCommand("/srv/homes/user", "/tmp/file");
+  const original = pack();
+  exclude[0] = "invalid;name";
+  assert.equal(pack(), original);
+});

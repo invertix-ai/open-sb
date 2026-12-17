@@ -138,7 +138,8 @@ export function linuxWorkspace(config: {
   transportUid: number;
   exclude?: readonly string[];
 }) {
-  const { dedicatedUid: uid, transportUid: owner, exclude = [] } = config;
+  const { dedicatedUid: uid, transportUid: owner } = config;
+  const exclude = [...(config.exclude ?? [])];
   if (uid === owner || ![uid, owner].every(n => Number.isInteger(n) && n > 0 && n < 4294967295))
     throw new Error("Expected distinct unprivileged user IDs");
   if (exclude.some(name => !/^[.]?[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(name))) throw new Error("Invalid exclusion");
