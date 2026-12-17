@@ -13,7 +13,13 @@ import { defineProvider } from "../config.ts";
 import { httpError, SandboxError } from "../errors.ts";
 import type { ExecOptions, SandboxInfo } from "../types.ts";
 
+export { persistentE2B, type PersistentE2BOptions } from "./e2b-persistent.ts";
+
 export interface E2BOptions {
+  /** Pin both the control plane and the sandbox domain to the same project region. */
+  region?: { domain: string; apiUrl: string };
+  /** Preserve the machine on timeout. Off by default. */
+  pauseOnTimeout?: boolean;
   /** Default: the SDK reads `E2B_API_KEY`. */
   apiKey?: string;
   /** Template for new sandboxes when `create` names no image. Default: the SDK's `base`. */
@@ -84,7 +90,8 @@ export function e2b(options: E2BOptions = {}) {
   const name = options.name ?? "e2b";
   const ttlSeconds = options.ttlSeconds ?? 900;
   const SDK = options.Sandbox ?? Sandbox;
-  const auth = options.apiKey ? { apiKey: options.apiKey } : {};
+  const auth = { ...(options.apiKey ? { apiKey: options.apiKey } : {}),
+    ...(options.region ? { ...options.region, debug: false } : {}) };
   const [screenWidth, screenHeight] = options.desktopResolution ?? [1024, 768];
   if (![screenWidth, screenHeight].every(size => Number.isInteger(size) && size >= 320 && size <= 7680))
     throw new Error("desktopResolution must be two whole numbers from 320 to 7680");
@@ -185,6 +192,7 @@ export function e2b(options: E2BOptions = {}) {
       const labels = { ...createOptions.labels };
       const sandbox = await call(() => SDK.create({ ...auth, signal, requestTimeoutMs: 300_000,
         template: createOptions.image ?? options.template, metadata: labels, timeoutMs: ttlSeconds * 1000,
+        ...(options.pauseOnTimeout ? { lifecycle: { onTimeout: "pause", autoResume: false } } : {}),
         ...(options.publicTraffic !== undefined ? { network: { allowPublicTraffic: options.publicTraffic } } : {}),
         ...(createOptions.idempotencyKey ? { idempotencyKey: idempotencyKey(createOptions.idempotencyKey) } : {}) }), signal);
       connected.set(sandbox.sandboxId, sandbox);
