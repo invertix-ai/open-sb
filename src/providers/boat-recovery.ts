@@ -45,17 +45,24 @@ export function stopBoat(client: BoatApi, sandboxId: string, init: RequestInit, 
   return client.stop({ sandboxId, ...(exact ? { stopRequest: { exact: true } } : {}) }, init);
 }
 
-/** Bind destructive handoffs to a particular graceful stop. A pre-existing snapshot is insufficient. */
-export function boatStopReceipt(response: SandboxActionResponse, publishedAt: Date) {
+export type BoatStopReceipt = { id: string; requestedAt: Date };
+
+/** Call after publishing, under exclusive ownership. A running disk with no pending stop and
+ * a subsequent new pending operation establish ordering without comparing clocks across hosts. */
+export async function requestBoatSave(boat: Pick<BoatLifecycle, "observe">, sandboxId: string,
+  stop: () => Promise<SandboxActionResponse>, signal?: AbortSignal): Promise<BoatStopReceipt | undefined> {
+  const before = await boat.observe(sandboxId, signal);
+  const prior = before.stop;
+  if (before.id !== sandboxId || !READY.has(String(before.state)) ||
+      prior?.status === "pending" || prior?.status === "failing") return undefined;
+  signal?.throwIfAborted();
+  const response = await stop();
   const operation = response.operation ?? response.sandbox?.stop;
-  // Boat can return the prior operation when the disk has already stopped. Fail closed even
-  // under clock skew. The caller retains its source and can try again after a fresh publication.
-  if (!operation?.id || response.forced || operation.forced || !(operation.requestedAt instanceof Date) ||
-      !(operation.requestedAt >= publishedAt)) return undefined;
+  if (!operation?.id || operation.id === prior?.id || operation.status !== "pending" ||
+      response.forced || operation.forced || !(operation.requestedAt instanceof Date) ||
+      !Number.isFinite(operation.requestedAt.getTime())) return undefined;
   return { id: operation.id, requestedAt: operation.requestedAt };
 }
-
-export type BoatStopReceipt = NonNullable<ReturnType<typeof boatStopReceipt>>;
 
 /** Boat's SSH answer: `sshEndpoint` (`host:port`, `[IPv6]:port`) or else `machineIp` on port 22. */
 export function boatSshAccess(access: SshKeyResponse) {

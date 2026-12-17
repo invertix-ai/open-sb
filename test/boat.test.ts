@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ResponseError, type BoatApi, type Sandbox, type SandboxActionResponse } from "@boatdev/sdk";
-import { boat, boatStopReceipt, boatStartBudget, boatSnapshotFolder, waitForBoatSave } from "../src/providers/boat.ts";
+import { boat, requestBoatSave, boatStartBudget, boatSnapshotFolder, waitForBoatSave } from "../src/providers/boat.ts";
 
 test("portUrl falls back from the localhost relay and swaps the URL token for its cookie", async () => {
   const asked: boolean[] = [];
@@ -63,14 +63,20 @@ test("partial snapshot streams are released instead of being used as deletion ba
 test("only the requested graceful stop can certify a handoff, including a no-change save", async () => {
   const saved = new Date(1000), requestedAt = new Date(2000), verified = new Date(3000);
   const operation = { id: "stop-2", requestedAt, status: "pending" };
-  const receipt = boatStopReceipt({ operation } as SandboxActionResponse, saved);
+  const request = (op: object, prior?: object) => requestBoatSave({
+    observe: async () => ({ id: "vm", state: "running", stop: prior }) as Sandbox,
+  }, "vm", async () => ({ operation: op }) as SandboxActionResponse);
+  const receipt = await request(operation);
   assert.ok(receipt);
   assert.deepEqual(receipt, { id: operation.id, requestedAt });
-  assert.equal(boatStopReceipt({ operation, forced: true } as SandboxActionResponse, saved), undefined);
-  for (const prior of [null, new Date(500), new Date(NaN)]) {
-    const stale = { ...operation, status: "completed", requestedAt: prior };
-    assert.equal(boatStopReceipt({ operation: stale } as SandboxActionResponse, saved), undefined);
-  }
+  assert.equal(await request({ ...operation, forced: true }), undefined);
+  assert.equal(await request(operation, { ...operation, status: "completed" }), undefined);
+  assert.equal(await request(operation, { ...operation, id: "pending-elsewhere" }), undefined);
+  assert.equal(await request({ ...operation, status: "completed", requestedAt: new Date(Date.now() + 100) }), undefined);
+  for (const prior of [null, new Date(NaN)]) assert.equal(await request({ ...operation, requestedAt: prior }), undefined);
+  assert.equal(await requestBoatSave({
+    observe: async () => ({ id: "vm", state: "archived" }) as Sandbox,
+  }, "vm", async () => assert.fail("a stopped disk cannot confirm new writes")), undefined);
   const disk = { id: "vm", state: "archived", snapshotAvailable: true, snapshotCompletedAt: saved };
   const read = (stop: object, snapshotVerifiedAt = verified) => waitForBoatSave({
     observe: async () => ({ ...disk, stop, snapshotVerifiedAt }) as Sandbox,
