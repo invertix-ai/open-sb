@@ -5,3 +5,4 @@ export * from "./config.ts";
 export * from "./errors.ts";
 export * from "./fallback.ts";
 export * from "./recovery.ts";
+export { linuxWorkspace, workspaceFiles } from "./linux-workspace.ts";
