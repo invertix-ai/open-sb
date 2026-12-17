@@ -171,3 +171,28 @@ test("later changes to exclusion lists cannot alter a privileged command", () =>
   exclude[0] = "invalid;name";
   assert.equal(pack(), original);
 });
+
+test("return preserves destination-only chmod and applies backup chmod even without file edits", t => {
+  for (const mode of ["merge", "replace"]) {
+    const { source, target, run } = workspacePair(t);
+    for (const root of [source, target]) {
+      mkdirSync(join(root, "parent", "private"), { recursive: true });
+      chmodSync(join(root, "parent"), 0o755);
+      chmodSync(join(root, "parent", "private"), 0o755);
+    }
+    run();
+    chmodSync(join(source, "parent", "private"), 0o700);
+    chmodSync(join(target, "parent"), 0o750);
+    run(target, mode);
+    assert.equal(lstatSync(join(target, "parent", "private")).mode & 0o777, 0o700);
+    assert.equal(lstatSync(join(target, "parent")).mode & 0o777, mode === "merge" ? 0o750 : 0o755);
+  }
+});
+
+test("a retried seed never exposes the tree before its baseline or packs a half-published baseline", () => {
+  const ops = linuxWorkspace({ root: "/srv/homes", dedicatedUid: 2200, transportUid: 1200 });
+  const seed = ops.seedCommand("/tmp/in", "/srv/homes/b", { folder: "/srv/homes/a", id: "s", at: null });
+  assert.ok(seed.includes("rm -f /srv/homes/b.base\nrm -rf /srv/homes/b.seeding"));
+  assert.match(seed, /flock -x 9[\s\S]*mv -T "\$tree" \/srv\/homes\/b\.seeding\nmv -T "\$stage\/base" \/srv\/homes\/b\.base\nmv -Tn \/srv\/homes\/b\.seeding \/srv\/homes\/b/);
+  assert.match(ops.packCommand("/srv/homes/b", "/tmp/out"), /test -f b\.base && test ! -e b\.seeding/);
+});

@@ -219,7 +219,8 @@ also needs a saved disk, an exclusive writer and a durable record of which machi
   `sshPort` (a WebSocket bridge to sshd) and `viewer: { port, command }`. The command runs as
   `user` and prints the noVNC password on its last line. The image must provide that account,
   its SSH directory, an Ed25519 host key and the viewer. Keep URLs, passwords and traffic
-  headers on a trusted server. Pin the returned SSH host key. A timeout pauses the sandbox.
+  headers on a trusted server. The viewer password is in the URL fragment.
+  Pin the returned SSH host key. A timeout pauses the sandbox.
   Use a unique lowercase alphanumeric or hyphenated key per create, at most 255 characters.
 - Use `recoveryProbes(store)` to share health checks by provider, account, region and operation.
   Reserve and publish atomically. A stale writer must lose its generation. A null result is
@@ -245,7 +246,12 @@ then `packCommand` on the source and `mergeCommand` on the destination. On failu
 retain the destination version under a sibling `.boat-…` name. For restored disks pass the snapshot ID
 and timestamp in milliseconds, or null for unknown time. The original tree under
 `.return-<destination>/<source>` makes interrupted publishes repeatable. Retire that tree only after
-the durable switch, before reusing a source name. This transfers files, not running processes or sessions.
+the durable switch, before reusing a source name. Running processes and sessions stay on their guest.
+
+Seeding installs the baseline before publishing the workspace. A pending `.seeding` tree keeps an
+interrupted baseline out of later transfers. Retry a failed seed before attaching a guest. An edited
+source directory mode wins on return. Unchanged modes preserve destination edits. Replacement uses
+the incoming modes. Older baselines without mode information keep existing modes on a normal merge.
 
 ## How it compares
 

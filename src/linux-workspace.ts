@@ -18,11 +18,15 @@ def fingerprint(path):
         for chunk in iter(lambda:f.read(1048576),b''): digest.update(chunk)
     return str(stat.S_IMODE(mode))+':'+digest.hexdigest()
 
-def manifest(root):
+def permissions(path):
+    return stat.S_IMODE(path.lstat().st_mode)
+
+def manifest(root,modes=None):
+    if modes is not None: modes[str(root.relative_to(source))]=permissions(root)
     result={}
     for entry in root.iterdir():
         value=fingerprint(entry)
-        result[entry.name]=manifest(entry) if value=='dir' else value
+        result[entry.name]=manifest(entry,modes) if value=='dir' else value
     return result
 
 @contextmanager
@@ -44,9 +48,18 @@ def writable_directory(path):
             finally: os.fchmod(fd,mode)
     finally: os.close(fd)
 
-def merge(source,target,base,replace):
-    with writable_directory(source), writable_directory(target):
-        merge_entries(source,target,base,replace)
+def mode_changed(path):
+    previous=modes.get(str(path.relative_to(source)))
+    return previous is not None and permissions(path)!=previous
+
+def merge(incoming,target,base,replace):
+    with writable_directory(incoming), writable_directory(target):
+        merge_entries(incoming,target,base,replace)
+    # Check after both temporary write grants have been restored. Old manifests
+    # lack modes, so keep destination permissions unless replacing the disk.
+    if incoming is not None and (replace or mode_changed(incoming)):
+        mode=permissions(incoming)
+        if permissions(target)!=mode: target.chmod(mode)
 
 def merge_entries(source,target,base,replace):
     # A deleted directory has no incoming tree. Visit its seeded children, leaving Boat-only additions alone.
@@ -74,10 +87,11 @@ def merge_entries(source,target,base,replace):
                 # Boat removed this tree. Restore only new or edited children, including new empty directories.
                 dst.mkdir(mode=0o700)
                 merge(src,dst,before,replace)
-                if os.listdir(dst): dst.chmod(stat.S_IMODE(src.stat().st_mode))
+                if os.listdir(dst) or mode_changed(src): dst.chmod(permissions(src))
                 else: dst.rmdir()
                 continue
-            if manifest(src)==before: continue
+            current={}
+            if manifest(src,current)==before and all(modes.get(k,v)==v for k,v in current.items()): continue
         if old is not None and (old!=was or old=='dir'):
             # Both sides changed. Keep the Boat version beside the incoming version, even for a type change.
             dst.rename(target/('.boat-'+uuid.uuid4().hex+'-'+name[:32]))
@@ -90,11 +104,14 @@ def merge_entries(source,target,base,replace):
 
 source,baseline=map(Path,sys.argv[1:3])
 if len(sys.argv)==4:
-    baseline.write_text(json.dumps([json.loads(sys.argv[3]),manifest(source)]))
+    seed=json.loads(sys.argv[3])
+    seed['modes']={}
+    baseline.write_text(json.dumps([seed,manifest(source,seed['modes'])]))
 else:
     target=Path(sys.argv[3])
     saved=json.loads(baseline.read_text()) if baseline.exists() else {}
     seed,base=saved if isinstance(saved,list) else (None,saved)
+    modes=seed.get('modes',{}) if seed else {}
     replace=sys.argv[4]=='replace'
     if sys.argv[4]=='restore':
         disk=json.loads(sys.argv[5])
@@ -162,9 +179,11 @@ export function linuxWorkspace(config: {
     keyOf(target);
     const key = keyOf(from);
     return `sudo -n sh -ec ${quote(`${stage}; trap 'rm -rf "$stage" ${archive}' EXIT
+exec 9<${root}
+flock -x 9
 [ ! -e ${target} ] || exit 0
 ${run} mkdir "$stage/tree"
-${run} tar --no-same-owner -xf - -C "$stage/tree" < ${archive}
+${run} tar --no-same-owner --same-permissions -xf - -C "$stage/tree" < ${archive}
 tree="$stage/tree"
 for candidate in "$tree/__system__${from}" "$tree${from}" "$tree/${key}"; do
     if [ -d "$candidate" ] && [ "$(realpath "$candidate")" = "$candidate" ]; then
@@ -174,8 +193,14 @@ for candidate in "$tree/__system__${from}" "$tree${from}" "$tree/${key}"; do
 done
 ${exclude.map(name => `${run} rm -rf "$tree/${name}"`).join("\n")}
 ${files} "$tree" "$stage/base" ${quote(JSON.stringify({ id, at }))}
-mv -Tn "$tree" ${target}
-if [ ! -e "$tree" ]; then mv -T "$stage/base" ${target}.base; fi`)}`;
+# Stage under a stable name. If interrupted after installing the baseline, the
+# pending tree prevents a later empty workspace from claiming that baseline.
+# On retry discard the old baseline while its pending tree still excludes it.
+rm -f ${target}.base
+rm -rf ${target}.seeding
+mv -T "$tree" ${target}.seeding
+mv -T "$stage/base" ${target}.base
+mv -Tn ${target}.seeding ${target}`)}`;
   }
 
   function packCommand(source: string, archive: string) {
@@ -184,7 +209,7 @@ if [ ! -e "$tree" ]; then mv -T "$stage/base" ${target}.base; fi`)}`;
     return `sudo -n sh -ec ${quote(`test ! -L ${source}; test -d ${source}; pkill -STOP -u ${uid} || :
 cd ${root}
 set -- ${key}
-if test -f ${key}.base; then set -- "$@" ${key}.base; fi
+if test -f ${key}.base && test ! -e ${key}.seeding; then set -- "$@" ${key}.base; fi
 umask 077
 tar ${exclude.map(name => `--exclude=${key}/${name}`).join(" ")} --numeric-owner -czf ${archive} "$@"
 chown ${owner}:${owner} ${archive}`)}`;
@@ -221,7 +246,7 @@ mkdir -m 711 "$work"
 trap 'rm -rf "$work"' EXIT
 stage="$work/incoming"
 install -d -m 700 -o ${uid} -g ${uid} "$stage"
-${run} tar --no-same-owner -xzf - -C "$stage" <&8
+${run} tar --no-same-owner --same-permissions -xzf - -C "$stage" <&8
 exec 8<&-
 test -d "$stage/${key}" && test ! -L "$stage/${key}" || exit 1
 test ! -L "$stage/${key}.base"
