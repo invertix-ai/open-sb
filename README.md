@@ -202,6 +202,58 @@ conformance(myCloud({ apiKey: process.env.MY_CLOUD_KEY! }));
 The suite creates real sandboxes, tests the core and every capability you declared, and deletes what it made.
 Pull requests for new providers are welcome; include a passing conformance run.
 
+## Recover a persistent workspace
+
+Use ordinary `failover` to choose a provider for a fresh sandbox. Moving an existing directory
+also needs a saved disk, an exclusive writer and a durable record of which machine owns the data.
+
+- With `boat({ exactStop: true })`, a pause asks Boat for a full disk scan. This can add seconds.
+  For a handoff, finish writing the destination under exclusive ownership. Then call
+  `requestBoatSave(boatClient, id, () => stopBoat(client, id, init, true), signal)`, where
+  `boatClient.observe` reads the current sandbox. Pass its receipt as the last argument to
+  `waitForBoatSave`. Keep the source if the receipt is absent or polling returns null.
+  The disk must be running before a new graceful stop. Only provider timestamps are compared.
+  The Boat entry point also exports helpers for SDK users who need raw observations,
+  start windows, streamed snapshot folders and signed uploads.
+- `persistentE2B` from `@invertix/open-sb/e2b` runs a private Linux template. Supply `template`,
+  `sshPort` (a WebSocket bridge to sshd) and `viewer: { port, command }`. The command runs as
+  `user` and prints the noVNC password on its last line. The image must provide that account,
+  its SSH directory, an Ed25519 host key and the viewer. Keep URLs, passwords and traffic
+  headers on a trusted server. The viewer password is in the URL fragment.
+  Pin the returned SSH host key. A timeout pauses the sandbox.
+  Use a unique lowercase alphanumeric or hyphenated key per create, at most 255 characters.
+- Use `recoveryProbes(store)` to share health checks by provider, account, region and operation.
+  Reserve and publish atomically. A stale writer must lose its generation. A null result is
+  inconclusive. Keep snapshot contents and sandbox identifiers private to each request.
+- `seedFromSnapshot` checks the source identity and completion status. Use `transferArchive`
+  for a streamed return. `checkpointHandoff` freezes the source, transfers, publishes and checks
+  the destination save. On failure it tries to unfreeze the source. Persist the new owner before
+  discarding the old one. Handle worker crashes, failed cleanup and retries in the application.
+
+### Linux guest commands
+
+`linuxWorkspace({ root, dedicatedUid, transportUid, exclude })` generates privileged shell commands
+for **dedicated disposable guests only**. Never run these commands on a shared host. Pack suspends
+all processes of the dedicated UID. Merge terminates stale processes of that UID on the destination.
+The transport account needs passwordless sudo. Use matching UID and GID per account, GNU tar,
+coreutils, procps, util-linux, Python 3 and a filesystem supporting hard links and renameat2 exchange.
+
+Use trusted absolute paths, a root-owned parent directory, a unique archive path under a trusted
+directory and a fresh direct child name for each machine. Only transfer archives from a trusted source.
+Pass excluded top-level entry names in `exclude`. Call `seedCommand` once before attaching a guest,
+then `packCommand` on the source and `mergeCommand` on the destination. On failure run
+`unfreezeCommand` on the source. Unchanged seeded files preserve newer destination edits. Conflicts
+retain the destination version under a sibling `.boat-…` name. For restored disks pass the snapshot ID
+and timestamp in milliseconds, or null for unknown time. The original tree under
+`.return-<destination>/<source>` makes interrupted publishes repeatable. A source named `work` uses
+`.original-work` because `work` holds temporary files. Retire the saved tree only after
+the durable switch, before reusing a source name. Running processes and sessions stay on their guest.
+
+Seeding installs the baseline before publishing the workspace. A pending `.seeding` tree keeps an
+interrupted baseline out of later transfers. Retry a failed seed before attaching a guest. An edited
+source directory mode wins on return. Unchanged modes preserve destination edits. Replacement uses
+the incoming modes. Older baselines without mode information keep existing modes on a normal merge.
+
 ## How it compares
 
 Other projects wrap many sandbox providers too, notably [Sandbox SDK](https://github.com/opencoredev/sandbox-sdk)
