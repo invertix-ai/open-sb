@@ -208,10 +208,11 @@ Use ordinary `failover` to choose a provider for a fresh sandbox. Moving an exis
 also needs a saved disk, an exclusive writer and a durable record of which machine owns the data.
 
 - With `boat({ exactStop: true })`, a pause asks Boat for a full disk scan. This can add seconds.
-  For a handoff, record `const publishedAt = new Date()` after the destination writes finish.
-  Call `boatStopReceipt(await stopBoat(client, id, init, true), publishedAt)` and pass the receipt
-  as the last argument to `waitForBoatSave`. Keep the source if the receipt is absent or polling
-  returns null. Clock skew may defer a return. A prior snapshot or forced stop cannot confirm it.
+  For a handoff, finish writing the destination under exclusive ownership. Then call
+  `requestBoatSave(boatClient, id, () => stopBoat(client, id, init, true), signal)`, where
+  `boatClient.observe` reads the current sandbox. Pass its receipt as the last argument to
+  `waitForBoatSave`. Keep the source if the receipt is absent or polling returns null.
+  The disk must be running before a new graceful stop. Only provider timestamps are compared.
   The Boat entry point also exports helpers for SDK users who need raw observations,
   start windows, streamed snapshot folders and signed uploads.
 - `persistentE2B` from `@invertix/open-sb/e2b` runs a private Linux template. Supply `template`,
