@@ -1,8 +1,8 @@
 // Boat provider details that the live conformance suite cannot pin down; a fake SDK client, no network.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ResponseError, type BoatApi } from "@boatdev/sdk";
-import { boat, boatStartBudget, boatSnapshotFolder, waitForBoatSave } from "../src/providers/boat.ts";
+import { ResponseError, type BoatApi, type Sandbox, type SandboxActionResponse } from "@boatdev/sdk";
+import { boat, boatStopReceipt, boatStartBudget, boatSnapshotFolder, waitForBoatSave } from "../src/providers/boat.ts";
 
 test("portUrl falls back from the localhost relay and swaps the URL token for its cookie", async () => {
   const asked: boolean[] = [];
@@ -58,4 +58,23 @@ test("partial snapshot streams are released instead of being used as deletion ba
   const client = { getSnapshotFileRaw: async () => ({ raw }) } as unknown as BoatApi;
   await assert.rejects(boatSnapshotFolder(client, {}, "snapshot", "/data"), /Incomplete/);
   assert.ok(raw.bodyUsed);
+});
+
+test("only the requested graceful stop can certify a handoff, including a no-change save", async () => {
+  const saved = new Date(1000), requestedAt = new Date(2000), verified = new Date(3000);
+  const operation = { id: "stop-2", requestedAt, status: "pending" };
+  const receipt = boatStopReceipt({ operation } as SandboxActionResponse);
+  assert.deepEqual(receipt, { id: operation.id, requestedAt });
+  assert.equal(boatStopReceipt({ operation, forced: true } as SandboxActionResponse), undefined);
+  const disk = { id: "vm", state: "archived", snapshotAvailable: true, snapshotCompletedAt: saved };
+  const read = (stop: object, snapshotVerifiedAt = verified) => waitForBoatSave({
+    observe: async () => ({ ...disk, stop, snapshotVerifiedAt }) as Sandbox,
+  }, "vm", 10, undefined, undefined, receipt);
+  const completed = { ...operation, status: "completed" };
+  assert.equal(await read({ ...completed, forced: true }), null);
+  assert.equal(await read({ ...completed, id: "stop-1" }), null);
+  assert.equal(await read({ ...completed, status: "superseded" }), null);
+  assert.equal(await read(operation), null);
+  assert.equal(await read(completed, saved), null);
+  assert.equal((await read(completed))?.snapshotCompletedAt, saved);
 });

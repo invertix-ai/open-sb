@@ -1,7 +1,7 @@
 // Boat disk checkpoints, admission hints and streamed file transfers for persistent sandboxes.
 // These low-level functions accept the caller's SDK client and preserve its errors and cancellation.
 import timers from "node:timers/promises";
-import { FetchError, ResponseError, type BoatApi, type Sandbox, type SshKeyResponse, type FetchAPI } from "@boatdev/sdk";
+import { FetchError, ResponseError, type BoatApi, type SandboxActionResponse, type Sandbox, type SshKeyResponse, type FetchAPI } from "@boatdev/sdk";
 
 /** Which of Boat's start windows refused a create, fork or resume (`429 rate_limited`), from its body. Every field
  * is checked: `window` is `minute`, `hour` or `day`; `cause` is `trial`, `plan`, `cap` or `ceiling`;
@@ -35,6 +35,7 @@ export function boatStartBudget(headers: Headers) {
 }
 
 export function boatSavedAt(sandbox: Sandbox): Date | undefined {
+  if (sandbox.stop && (sandbox.stop.forced || sandbox.stop.status !== "completed")) return undefined;
   const saved = sandbox.snapshotCompletedAt;
   return ["stopped", "archived"].includes(String(sandbox.state)) && sandbox.snapshotAvailable &&
     saved instanceof Date && Number.isFinite(saved.getTime()) ? saved : undefined;
@@ -44,6 +45,15 @@ export function boatSavedAt(sandbox: Sandbox): Date | undefined {
 export function stopBoat(client: BoatApi, sandboxId: string, init: RequestInit, exact = false) {
   return client.stop({ sandboxId, ...(exact ? { stopRequest: { exact: true } } : {}) }, init);
 }
+
+/** Bind destructive handoffs to a particular graceful stop. A pre-existing snapshot is insufficient. */
+export function boatStopReceipt(response: SandboxActionResponse) {
+  const operation = response.operation ?? response.sandbox?.stop;
+  if (!operation?.id || response.forced || operation.forced) return undefined;
+  return { id: operation.id, requestedAt: operation.requestedAt };
+}
+
+export type BoatStopReceipt = NonNullable<ReturnType<typeof boatStopReceipt>>;
 
 /** Boat's SSH answer: `sshEndpoint` (`host:port`, `[IPv6]:port`) or else `machineIp` on port 22. */
 export function boatSshAccess(access: SshKeyResponse) {
@@ -118,7 +128,7 @@ export async function renewBoat(boat: BoatLifecycle, sandboxId: string, minimumS
 }
 
 /** Poll (never re-send the stop) until Boat reports a completed snapshot, within `timeoutMs`. */
-export async function waitForBoatSave(boat: Pick<BoatLifecycle, "observe">, sandboxId: string, timeoutMs: number, signal?: AbortSignal, transient?: (error: unknown) => boolean): Promise<Sandbox | null> {
+export async function waitForBoatSave(boat: Pick<BoatLifecycle, "observe">, sandboxId: string, timeoutMs: number, signal?: AbortSignal, transient?: (error: unknown) => boolean, receipt?: BoatStopReceipt): Promise<Sandbox | null> {
   signal?.throwIfAborted();
   if (timeoutMs <= 0) return null;
   const until = Date.now() + timeoutMs;
@@ -127,8 +137,16 @@ export async function waitForBoatSave(boat: Pick<BoatLifecycle, "observe">, sand
   do {
     try {
       const sandbox = await boat.observe(sandboxId, observation);
-      if (sandbox.id === sandboxId && boatSavedAt(sandbox))
-        return sandbox;
+      if (sandbox.id === sandboxId) {
+        const saved = boatSavedAt(sandbox);
+        const stop = sandbox.stop;
+        if (receipt && stop?.id === receipt.id && (stop.forced || stop.status === "failed" || stop.status === "superseded"))
+          return null;
+        // A no-change verification preserves the original snapshot's identity for retention.
+        const verified = sandbox.snapshotVerifiedAt ?? saved;
+        if (saved && (!receipt || (stop?.id === receipt.id && stop.status === "completed" &&
+          (!receipt.requestedAt || (verified instanceof Date && verified >= receipt.requestedAt))))) return sandbox;
+      }
     } catch (error) {
       signal?.throwIfAborted();
       if (deadline.aborted) return null;
