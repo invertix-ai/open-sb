@@ -14,6 +14,8 @@ export interface SandboxInfo {
   createdAt?: Date;
   /** When the provider will end the sandbox on its own (`ttl` capability): stop or delete, per provider. */
   expiresAt?: Date;
+  /** When the disk was last confirmed saved on a stopped machine, if known. */
+  savedAt?: Date;
 }
 
 export interface CallOptions {
